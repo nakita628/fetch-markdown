@@ -1,0 +1,21 @@
+[package]
+name = "fetch-markdown"
+description = "HTML to Markdown, in one pass over the document"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+readme = "../../README.md"
+keywords = ["html", "markdown", "converter"]
+categories = ["text-processing", "parser-implementations"]
+
+[lib]
+name = "fetch_markdown"
+path = "src/lib.rs"
+
+[dependencies]
+memchr = "2"
+
+[lints]
+workspace = true

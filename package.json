@@ -1,0 +1,24 @@
+{
+  "name": "fetch-markdown-monorepo",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "bench": "bazel run //npm/fetch-markdown:bench",
+    "build": "bazel build //npm/fetch-markdown:package",
+    "changeset": "changeset",
+    "dist": "pnpm --filter fetch-markdown exec vp pack",
+    "fix": "cargo fmt --all && bazel run //:buildifier && vp fmt && pnpm dist && vp lint --fix",
+    "test": "bazel test //...",
+    "version-packages": "changeset version && vp fmt"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "2.0.1",
+    "@changesets/cli": "3.2.0",
+    "@types/node": "22.20.8",
+    "knip": "6.58.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "vite-plus": "1.12.0"
+  },
+  "packageManager": "pnpm@11.25.0"
+}

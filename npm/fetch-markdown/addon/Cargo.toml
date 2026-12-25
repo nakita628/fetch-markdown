@@ -1,0 +1,28 @@
+[package]
+name = "fetch-markdown-node"
+description = "The converter as an addon for Node.js"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+readme = "../README.md"
+keywords = ["html", "markdown", "nodejs", "napi"]
+categories = ["text-processing"]
+
+[lib]
+name = "fetch_markdown_node"
+crate-type = ["cdylib"]
+doc = false
+doctest = false
+test = false
+
+[dependencies]
+fetch-markdown = { path = "../../../shared/rust-fetch-markdown" }
+# `dyn-symbols` looks the functions of Node.js up once the addon is loaded. No linker then has to
+# be told about them, which each platform has another way of.
+napi = { version = "3", default-features = false, features = ["dyn-symbols"] }
+napi-derive = { version = "3", default-features = false }
+
+[lints]
+workspace = true

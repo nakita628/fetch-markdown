@@ -1,0 +1,6 @@
+# The same bytes on every platform: Git for Windows would turn each new line into two characters.
+* text=auto eol=lf
+
+# Written by tools, so of no interest in a review.
+*.lock linguist-generated
+pnpm-lock.yaml linguist-generated

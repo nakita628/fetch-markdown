@@ -1,0 +1,7 @@
+# A test may unwrap and panic: that is how it fails.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+# Nobody outside of this repository builds on the crates yet.
+avoid-breaking-exported-api = false

@@ -1,0 +1,23 @@
+common --enable_platform_specific_config
+build --compilation_mode=opt
+build --incompatible_strict_action_env
+test --test_output=errors
+
+# The C toolchain names an unwinder to clang even where it links none, and clang would warn each time.
+build --@rules_rust//rust/settings:extra_rustc_flag=-Clink-arg=-Wno-unused-command-line-argument
+build --@rules_rust//rust/settings:extra_exec_rustc_flag=-Clink-arg=-Wno-unused-command-line-argument
+
+# clippy and rustfmt look at every Rust target there is, and what they find fails the build. The
+# lints are in Cargo.toml.
+build --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect,@rules_rust//rust:defs.bzl%rustfmt_aspect
+build --output_groups=+clippy_checks,+rustfmt_checks
+build --@rules_rust//rust/settings:clippy.toml=//:clippy.toml
+build --@rules_rust//rust/settings:rustfmt.toml=//:rustfmt.toml
+
+# On GitHub nobody watches the progress, and one run reports everything that is wrong. The lockfile
+# may be behind: Renovate does not run Bazel, which brings it up to date on the next machine it runs
+# on. What ships is still what Cargo.lock says, by checksum.
+common:ci --noshow_progress
+build:ci --keep_going
+
+try-import %workspace%/.bazelrc.user

@@ -1,0 +1,6 @@
+packages:
+  - "npm/*"
+
+# No dependency runs a script when it is installed, by pnpm or by Bazel.
+allowBuilds:
+  esbuild: false
