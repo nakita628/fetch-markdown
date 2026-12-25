@@ -1,27 +1,37 @@
 // Renovate keeps every version in the repository up to date: npm (pnpm), Cargo, the Bazel modules,
 // Bazel itself, the GitHub Actions, Rust and Node.js. MODULE.bazel.lock follows the next time Bazel
 // runs on somebody's machine: commit it with whatever that was for.
+//
+// A change to this file goes to a branch named renovate/reconfigure: Renovate tries it there, and
+// says in the pull request what would come of it.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: [
     // config:recommended, and on top of it: actions pinned to a commit, devDependencies pinned to a
-    // version, and a warning about a dependency nobody looks after any more.
+    // version, fresh lockfiles, and a warning about a dependency nobody looks after any more.
     "config:best-practices",
-    // `fix(deps)` for what ships, `chore(deps)` for the rest.
+    // Titles like those of the other commits here: `chore(deps): ...`.
     ":semanticCommits",
-    // Once a week, rather than as each release comes out.
-    "schedule:weekly",
-    // What only a lockfile names moves too.
-    ":maintainLockFilesWeekly",
+    // One major version at a time.
+    ":separateMultipleMajorReleases",
+    // How safely a dependency is developed, as the OpenSSF sees it, in the pull request.
+    "security:openssf-scorecard",
   ],
   timezone: "Asia/Tokyo",
+  // The whole day, because the app looks in every four hours at best, and at worst once a day. The
+  // lockfiles have a schedule of their own, which config:best-practices sets to Monday.
+  schedule: ["* * * * 6"],
+  lockFileMaintenance: { schedule: ["* * * * 6"] },
   labels: ["dependencies"],
-  // Time for a bad release to be taken back.
-  minimumReleaseAge: "3 days",
-  prConcurrentLimit: 5,
-  // A vulnerability does not wait for the day of the week.
-  vulnerabilityAlerts: { labels: ["dependencies", "security"], schedule: ["at any time"] },
+  dependencyDashboard: { autoclose: true },
   rebaseWhen: "conflicted",
+  // Renovate itself merges, and waits for the tests. GitHub would not: nothing here requires them.
+  platformAutomerge: false,
+
+  // A vulnerability does not wait for Saturday. OSV knows those of npm and Cargo, and GitHub tells
+  // of more once Dependabot alerts are on.
+  osvVulnerabilityAlerts: true,
+  vulnerabilityAlerts: { labels: ["dependencies", "security"], minimumReleaseAge: "1 day" },
 
   customManagers: [
     {
@@ -42,16 +52,62 @@
     },
   ],
 
+  // Nothing is merged without asking but what a rule says so for. Where two rules disagree, the
+  // later one wins.
   packageRules: [
+    {
+      description: "Time for a bad release to be taken back: two weeks, as Renovate advises for what is merged without asking. Not for everything at once: a Bazel module and a lockfile have no date, and would wait for ever.",
+      matchDatasources: [
+        "crate",
+        "github-releases",
+        "github-runners",
+        "github-tags",
+        "node-version",
+        "npm",
+        "rust-version",
+      ],
+      matchUpdateTypes: ["major", "minor", "patch"],
+      minimumReleaseAge: "14 days",
+    },
+    {
+      description: "The tools: the tests use them, so what passes is merged without asking. Not Changesets, which only runs in a release.",
+      matchDepTypes: ["devDependencies"],
+      matchPackageNames: ["!@changesets/**"],
+      matchUpdateTypes: ["minor", "patch", "pin"],
+      matchCurrentVersion: "!/^0/",
+      automerge: true,
+    },
+    {
+      description: "The rest of their lockfile, likewise. Not Cargo.lock: it says what is in the addon, so somebody looks at it.",
+      matchManagers: ["npm"],
+      matchUpdateTypes: ["lockFileMaintenance"],
+      groupName: "npm",
+      automerge: true,
+    },
+    {
+      description: "The two are made for each other.",
+      matchPackageNames: ["napi", "napi-derive"],
+      groupName: "napi",
+    },
     {
       description: "Rust moves in rust-toolchain.toml and MODULE.bazel at once.",
       matchDepNames: ["rust"],
       groupName: "Rust",
     },
     {
-      description: "Only the lines of Node.js that get long-term support.",
+      description: "The Bazel rules go together, and with Bazel.",
+      matchManagers: ["bazel-module", "bazelisk"],
+      groupName: "Bazel",
+    },
+    {
+      description: "The actions go together. Most only run in a release, so the tests of a pull request say little about them.",
+      matchManagers: ["github-actions"],
+      groupName: "GitHub Actions",
+    },
+    {
+      description: "Node.js moves in MODULE.bazel and the workflows at once. Renovate itself waits for a line to get long-term support.",
       matchDepNames: ["node"],
-      allowedVersions: "/^\\d*[02468]\\./",
+      groupName: "Node.js",
     },
     {
       description: "The oldest Node.js the package runs on: a decision, and one that breaks somebody.",
@@ -63,15 +119,6 @@
       description: "The types are those of the line that one is on, so that nothing from a newer line gets used.",
       matchDepNames: ["@types/node"],
       allowedVersions: "<23",
-    },
-    {
-      description: "The Bazel rules go together, and with Bazel.",
-      matchManagers: ["bazel-module", "bazelisk"],
-      groupName: "Bazel",
-    },
-    {
-      matchManagers: ["github-actions"],
-      groupName: "GitHub Actions",
     },
   ],
 }
