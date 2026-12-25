@@ -16,9 +16,9 @@ Keep the title of an image that has no address.
 Write it for someone who reads the changelog: what is different for them, in one or two sentences.
 While the package is at `0.x`, a breaking change is a `minor`.
 
-After a merge to `main`, [release.yml](../.github/workflows/release.yml) opens or updates a pull
-request called `chore: version packages`, which applies every changeset there is: it moves the
-version, writes the changelog and deletes the files. Merge it to release. Never edit the `version`
-or the `CHANGELOG.md` by hand.
+After a merge to `main`, [release.yml](../.github/workflows/release.yml) opens a pull request called
+`chore: version packages`, which applies every changeset there is: it moves the version, writes the
+changelog and deletes the files. Then it merges that pull request and publishes the version, without
+asking anyone. Never edit the `version` or the `CHANGELOG.md` by hand.
 
 The Rust crates are not published, and their version stays where it is.

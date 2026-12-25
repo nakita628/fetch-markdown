@@ -42,18 +42,18 @@ macOS, and Apple licenses that for use on a Mac only. Everything else works on L
 
 ## Releasing
 
-A pull request that changes what the package does has a [changeset](./.changeset/README.md). The
-rest is up to [`release.yml`](./.github/workflows/release.yml): it keeps a pull request open with
-the next version, and publishes that version once the pull request is merged. The file that goes to
-npm is the one the tests have run against on all eight platforms.
+A pull request that changes what the package does has a [changeset](./.changeset/README.md), and
+merging it is a release. The rest is up to [`release.yml`](./.github/workflows/release.yml): it opens
+a pull request with the next version, merges that too, publishes the version and writes the release
+on GitHub. The file that goes to npm is the one the tests have run against on all eight platforms.
 
 npm trusts the workflow rather than a token, but only for a package it already has. So version 0.0.0
 is published by hand, and everything after it by the workflow:
 
 1. In the settings of the repository, add an environment called `release` that only `main` may
    deploy to, and allow GitHub Actions to create pull requests.
-2. Push to `main`. Once the workflow is through, publish the package it has built and tell npm about
-   the workflow, which takes npm 11.15 or later:
+2. Before the first changeset is merged, publish the package that the tests of its pull request have
+   built, and tell npm about the workflow, which takes npm 11.15 or later:
 
    ```bash
    gh run download --name package   # from the newest run
@@ -62,8 +62,8 @@ is published by hand, and everything after it by the workflow:
      --file release.yml --env release --allow-publish
    ```
 
-3. Merge the pull request with version 0.1.0 within two days. npm drops a workflow that has published
-   nothing by then.
+3. Merge that pull request within two days, which publishes version 0.1.0. npm drops a workflow that
+   has published nothing by then.
 
 ## License
 
