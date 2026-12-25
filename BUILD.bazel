@@ -1,0 +1,102 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
+load("@buildifier_prebuilt//:rules.bzl", "buildifier", "buildifier_test")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//:knip/package_json.bzl", knip = "bin")
+load("@npm//:vite-plus/package_json.bzl", vite_plus = "bin")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "Cargo.lock",
+    "Cargo.toml",
+    "clippy.toml",
+    "rustfmt.toml",
+])
+
+npm_link_all_packages(name = "node_modules")
+
+js_library(
+    name = "tsconfig",
+    srcs = ["tsconfig.json"],
+)
+
+# What `vp fmt`, `vp lint` and Knip look at. Rust and Starlark have tools of their own.
+js_library(
+    name = "sources",
+    srcs = [".gitignore"] + glob(
+        [
+            "*.json",
+            "*.md",
+            "*.ts",
+            "*.yaml",
+            ".changeset/*",
+            ".github/**",
+        ],
+        allow_empty = True,
+        exclude = ["pnpm-lock.yaml"],
+    ),
+)
+
+SOURCES = [
+    ":sources",
+    "//npm/fetch-markdown:sources",
+]
+
+PACKAGES = [
+    ":node_modules",
+    "//npm/fetch-markdown:node_modules",
+]
+
+# The formatter follows no symbolic links, and here every file is one: it is told each by name.
+vite_plus.vp_test(
+    name = "fmt",
+    size = "small",
+    args = [
+        "fmt",
+        "--check",
+    ] + ["$(rootpaths %s)" % sources for sources in SOURCES],
+    data = SOURCES + PACKAGES,
+)
+
+# With types, so with the declarations the tests import too.
+vite_plus.vp_test(
+    name = "lint",
+    size = "small",
+    args = ["lint"],
+    data = SOURCES + PACKAGES + ["//npm/fetch-markdown:dist"],
+)
+
+# Knip compares paths, which links lead away from. So it gets a copy of the files themselves, and
+# no sandbox, which is made of links.
+copy_to_directory(
+    name = "repository",
+    testonly = True,
+    srcs = SOURCES,
+)
+
+knip.knip_test(
+    name = "knip",
+    size = "small",
+    chdir = "repository",
+    data = PACKAGES + [":repository"],
+    tags = ["no-sandbox"],
+)
+
+# Starlark: `bazel run //:buildifier` rewrites what the test complains about.
+buildifier(
+    name = "buildifier",
+    exclude_patterns = ["./node_modules/*"],
+    lint_mode = "fix",
+    mode = "fix",
+)
+
+buildifier_test(
+    name = "buildifier.test",
+    size = "small",
+    exclude_patterns = ["./node_modules/*"],
+    lint_mode = "warn",
+    mode = "diff",
+    no_sandbox = True,
+    workspace = "//:MODULE.bazel",
+)

@@ -1,0 +1,51 @@
+package(default_visibility = ["//visibility:public"])
+
+# The platforms the npm package runs on, by the names it has for them. Node.js asks for glibc 2.28
+# itself, so an addon may as well.
+[
+    platform(
+        name = "linux-%s-gnu" % arch,
+        constraint_values = [
+            "@llvm//constraints/libc:gnu.2.28",
+            "@platforms//cpu:" + cpu,
+            "@platforms//os:linux",
+            "@rules_rs//rs/platforms/constraints:glibc",
+        ],
+    )
+    for arch, cpu in [
+        ("arm64", "aarch64"),
+        ("x64", "x86_64"),
+    ]
+]
+
+[
+    alias(
+        name = name,
+        actual = "@rules_rs//rs/platforms:" + triple,
+    )
+    for name, triple in [
+        ("darwin-arm64", "aarch64-apple-darwin"),
+        ("darwin-x64", "x86_64-apple-darwin"),
+        ("linux-arm64-musl", "aarch64-unknown-linux-musl"),
+        ("linux-x64-musl", "x86_64-unknown-linux-musl"),
+        ("win32-arm64", "aarch64-pc-windows-gnullvm"),
+        ("win32-x64", "x86_64-pc-windows-gnullvm"),
+    ]
+]
+
+# What a select() asks for: the platforms Bazel itself runs on, and so the tests.
+[
+    config_setting(
+        name = "is-" + name,
+        constraint_values = [
+            "@platforms//cpu:" + cpu,
+            "@platforms//os:" + os,
+        ],
+    )
+    for name, os, cpu in [
+        ("darwin-arm64", "macos", "aarch64"),
+        ("darwin-x64", "macos", "x86_64"),
+        ("linux-arm64-gnu", "linux", "aarch64"),
+        ("linux-x64-gnu", "linux", "x86_64"),
+    ]
+]

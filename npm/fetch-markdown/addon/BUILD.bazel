@@ -1,0 +1,47 @@
+load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
+load("@crates//fetch-markdown-node:data.bzl", "aliases", "all_crate_deps", "crate_data")
+load("@rules_rs//rs:rust_shared_library.bzl", "rust_shared_library")
+
+MUSL = "@rules_rs//rs/platforms/constraints:musl"
+
+# The C toolchain links musl statically and nothing else, which would bring a second C library into
+# the process of Node.js. This is the same musl as a shared library.
+copy_to_directory(
+    name = "musl",
+    srcs = ["@llvm//runtimes/musl:musl_libc.so"],
+    include_external_repositories = ["*"],
+    root_paths = ["runtimes/musl"],
+    tags = ["manual"],
+)
+
+# The addon for one platform. `addon` in addon.bzl builds it for a platform by name, as it ships.
+rust_shared_library(
+    name = "fetch_markdown_node",
+    srcs = ["src/lib.rs"],
+    aliases = aliases(),
+    # Everything but the C library of the system is in the addon.
+    cc_runtime_linkage = "static",
+    compile_data = select({
+        MUSL: [":musl"],
+        "//conditions:default": [],
+    }),
+    # Nor does it say where to look for the C++ libraries: they are in it.
+    features = ["-runtime_library_search_directories"],
+    lint_config = crate_data()["lint_config"],
+    rustc_flags = ["-Cstrip=symbols"] + select({
+        "@platforms//os:windows": [
+            # The import library, by the name Bazel waits for: the one MSVC gives it.
+            "-Clink-arg=-Wl,--out-implib=$(BINDIR)/npm/fetch-markdown/addon/fetch_markdown_node.dll.lib",
+        ],
+        MUSL: [
+            # The shared library, by its full name: it comes before the static one, which then has
+            # nothing left to add.
+            "-Ctarget-feature=-crt-static",
+            "-Lnative=$(execpath :musl)",
+            "-ldylib:+verbatim=libc.so",
+        ],
+        "//conditions:default": [],
+    }),
+    visibility = ["//npm/fetch-markdown:__pkg__"],
+    deps = all_crate_deps(normal = True),
+)

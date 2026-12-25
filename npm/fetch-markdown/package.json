@@ -1,0 +1,49 @@
+{
+  "name": "fetch-markdown",
+  "version": "0.0.0",
+  "description": "Get a web page as Markdown, or an llms.txt as it is. The converter is written in Rust.",
+  "keywords": [
+    "markdown"
+  ],
+  "homepage": "https://github.com/nakita628/fetch-markdown#readme",
+  "bugs": {
+    "url": "https://github.com/nakita628/fetch-markdown/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nakita628/fetch-markdown.git",
+    "directory": "npm/fetch-markdown"
+  },
+  "bin": {
+    "fetch-markdown": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "fetch-markdown.*.node"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "default": "./dist/core.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "vite-plus": "1.12.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

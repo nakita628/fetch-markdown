@@ -1,0 +1,131 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//npm/fetch-markdown:vite-plus/package_json.bzl", vite_plus = "bin")
+load("//npm/fetch-markdown/addon:addon.bzl", "addon")
+
+package(default_visibility = ["//:__pkg__"])
+
+npm_link_all_packages(name = "node_modules")
+
+js_library(
+    name = "sources",
+    srcs = glob([
+        "*.json",
+        "*.md",
+        "*.ts",
+        "bench/*.ts",
+        "src/*.ts",
+        "test/**",
+    ]),
+)
+
+PLATFORMS = [
+    "darwin-arm64",
+    "darwin-x64",
+    "linux-arm64-gnu",
+    "linux-arm64-musl",
+    "linux-x64-gnu",
+    "linux-x64-musl",
+    "win32-arm64",
+    "win32-x64",
+]
+
+LIBRARY = "//npm/fetch-markdown/addon:fetch_markdown_node"
+
+# `manual`: a test builds the one it runs on, and the package all of them.
+[
+    addon(
+        name = platform,
+        out = "fetch-markdown.%s.node" % platform,
+        library = LIBRARY if not platform.startswith("darwin-") else select(
+            {"@platforms//os:macos": LIBRARY},
+            no_match_error = "The addons for macOS are linked with Apple's SDK, which Apple " +
+                             "licenses for use on a Mac only. Build them, and the package, on one.",
+        ),
+        platform = "//platforms:" + platform,
+        tags = ["manual"],
+    )
+    for platform in PLATFORMS
+]
+
+js_library(
+    name = "config",
+    srcs = [
+        "package.json",
+        "tsconfig.json",
+        "vite.config.ts",
+        "//:tsconfig",
+    ],
+)
+
+vite_plus.vp(
+    name = "dist",
+    srcs = glob(["src/*.ts"]) + [
+        ":config",
+        ":node_modules/@types/node",
+        ":node_modules/vite-plus",
+    ],
+    args = ["pack"],
+    chdir = package_name(),
+    out_dirs = ["dist"],
+    silent_on_success = True,
+)
+
+# The package as it is on npm: what `files` in package.json lists and what npm adds to it.
+npm_package(
+    name = "package",
+    srcs = [
+        "LICENSE",
+        "README.md",
+        "package.json",
+        ":dist",
+    ] + PLATFORMS,
+    package = "fetch-markdown",
+    tags = ["manual"],
+)
+
+# The package as the tests use it, by its own name: with the addon for the machine they run on.
+js_library(
+    name = "fetch-markdown",
+    srcs = [
+        "package.json",
+        ":dist",
+    ] + select({
+        "//platforms:is-" + platform: [platform]
+        for platform in [
+            "darwin-arm64",
+            "darwin-x64",
+            "linux-arm64-gnu",
+            "linux-x64-gnu",
+        ]
+    }),
+)
+
+vite_plus.vp_test(
+    name = "test",
+    size = "small",
+    args = ["test"],
+    chdir = package_name(),
+    data = glob(["test/**"]) + [
+        ":config",
+        ":fetch-markdown",
+        ":node_modules/vite-plus",
+    ],
+)
+
+# Prints what fetch-markdown makes of random documents: test/documents.test.ts says what for.
+js_binary(
+    name = "record",
+    data = [
+        "test/documents.ts",
+        ":fetch-markdown",
+    ],
+    entry_point = "test/record.ts",
+)
+
+js_binary(
+    name = "bench",
+    data = glob(["bench/*.ts"]) + [":fetch-markdown"],
+    entry_point = "bench/bench.ts",
+)

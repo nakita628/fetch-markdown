@@ -1,0 +1,173 @@
+name: Release
+
+# Every push to main is tested. Then, while there are changesets (.changeset/README.md), a pull
+# request with the next version is opened and merged. That leaves none, and the run for the merge
+# publishes the version. Nobody is asked along the way: a changeset on main is the decision to
+# release.
+#
+# npm takes the package from this workflow because it is this workflow (trusted publishing), so no
+# token is kept anywhere. The README says how that was set up.
+
+on:
+  push:
+    branches: [main]
+  # GitHub starts no run for a merge that a workflow makes, so the job that merges a version starts
+  # it like this. By hand, it tries a release again.
+  workflow_dispatch:
+
+# Each job says what it needs.
+permissions: {}
+
+# One at a time and each to its end: none may be cut off while it publishes, or left out when it
+# has a version to publish.
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  test:
+    name: Test
+    # By hand, a run can be started on any branch. The other jobs are skipped along with this one.
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/test.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+
+  version:
+    name: Propose the next version
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the branch of the pull request
+      pull-requests: write # open it, or bring it up to date
+    outputs:
+      has-changesets: ${{ steps.changesets.outputs.has-changesets }}
+      pull-request: ${{ steps.changesets.outputs.pr-number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - id: changesets
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+        with:
+          version-script: pnpm version-packages
+          commit-message: "chore: version packages"
+          pr-title: "chore: version packages"
+
+  # A job of its own: the one above runs packages from npm, which need not be able to start a
+  # workflow.
+  merge:
+    name: Merge the next version
+    needs: version
+    if: needs.version.outputs.pull-request != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # start the run that publishes
+      contents: write # merge into main, and delete the branch
+      pull-requests: write # merge the pull request
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PULL_REQUEST: ${{ needs.version.outputs.pull-request }}
+        run: |
+          # It is merged already if this job failed after that and is run again.
+          state=$(gh pr view "$PULL_REQUEST" --json state --jq .state)
+          if [ "$state" != MERGED ]; then
+            # Once main has moved on, the run for its newest commit has these changesets as well. Two
+            # runs that both merged them would be in each other's way.
+            newest=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+            if [ "$newest" != "$GITHUB_SHA" ]; then
+              echo "main is at $newest by now, and the run for that merges the version"
+              exit 0
+            fi
+            # GitHub may still be finding out whether a pull request this new can be merged.
+            for attempt in 1 2 3 4 5 6; do
+              gh pr merge "$PULL_REQUEST" --repo "$GH_REPO" --squash --delete-branch && break
+              if [ "$attempt" = 6 ]; then
+                exit 1
+              fi
+              sleep 10
+            done
+          fi
+          gh workflow run release.yml --ref main
+
+  publish:
+    name: Publish to npm
+    needs: version
+    if: needs.version.outputs.has-changesets == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      id-token: write # say to npm which workflow this is
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+    steps:
+      # npm 11.5 and later know how to publish without a token.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+
+      # A version that is out already is left alone. When npm cannot say whether it is, that is a
+      # failure, not a reason to publish.
+      - id: publish
+        run: |
+          package=$(echo fetch-markdown-*.tgz)
+          version=$(tar -xzOf "$package" package/package.json | jq -r .version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if published=$(npm view "fetch-markdown@$version" version 2> error.txt) || grep -q E404 error.txt; then
+            if [ "$published" = "$version" ]; then
+              echo "fetch-markdown $version is on npm already"
+            else
+              npm publish "./$package"
+            fi
+          else
+            cat error.txt >&2
+            exit 1
+          fi
+
+  github-release:
+    name: Release on GitHub
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # With what the changelog says about the version.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          tag="fetch-markdown@$VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is released already"
+            exit 0
+          fi
+          awk -v heading="## $VERSION" '
+            $0 == heading { found = 1; next }
+            /^## / { found = 0 }
+            found
+          ' npm/fetch-markdown/CHANGELOG.md > notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file notes.md

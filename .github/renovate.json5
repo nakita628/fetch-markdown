@@ -1,0 +1,77 @@
+// Renovate keeps every version in the repository up to date: npm (pnpm), Cargo, the Bazel modules,
+// Bazel itself, the GitHub Actions, Rust and Node.js. MODULE.bazel.lock follows the next time Bazel
+// runs on somebody's machine: commit it with whatever that was for.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    // config:recommended, and on top of it: actions pinned to a commit, devDependencies pinned to a
+    // version, and a warning about a dependency nobody looks after any more.
+    "config:best-practices",
+    // `fix(deps)` for what ships, `chore(deps)` for the rest.
+    ":semanticCommits",
+    // Once a week, rather than as each release comes out.
+    "schedule:weekly",
+    // What only a lockfile names moves too.
+    ":maintainLockFilesWeekly",
+  ],
+  timezone: "Asia/Tokyo",
+  labels: ["dependencies"],
+  // Time for a bad release to be taken back.
+  minimumReleaseAge: "3 days",
+  prConcurrentLimit: 5,
+  // A vulnerability does not wait for the day of the week.
+  vulnerabilityAlerts: { labels: ["dependencies", "security"], schedule: ["at any time"] },
+  rebaseWhen: "conflicted",
+
+  customManagers: [
+    {
+      // Rust, as Bazel gets it. Renovate finds the version in rust-toolchain.toml by itself.
+      customType: "regex",
+      managerFilePatterns: ["/^MODULE\\.bazel$/"],
+      matchStrings: ['edition = "2024",\\s+version = "(?<currentValue>\\d+\\.\\d+\\.\\d+)"'],
+      depNameTemplate: "rust",
+      datasourceTemplate: "rust-version",
+    },
+    {
+      // The Node.js that Bazel runs the tests on.
+      customType: "regex",
+      managerFilePatterns: ["/^MODULE\\.bazel$/"],
+      matchStrings: ['node_version = "(?<currentValue>\\d+\\.\\d+\\.\\d+)"'],
+      depNameTemplate: "node",
+      datasourceTemplate: "node-version",
+    },
+  ],
+
+  packageRules: [
+    {
+      description: "Rust moves in rust-toolchain.toml and MODULE.bazel at once.",
+      matchDepNames: ["rust"],
+      groupName: "Rust",
+    },
+    {
+      description: "Only the lines of Node.js that get long-term support.",
+      matchDepNames: ["node"],
+      allowedVersions: "/^\\d*[02468]\\./",
+    },
+    {
+      description: "The oldest Node.js the package runs on: a decision, and one that breaks somebody.",
+      matchDepNames: ["node"],
+      matchCurrentValue: "/22\\.18/",
+      enabled: false,
+    },
+    {
+      description: "The types are those of the line that one is on, so that nothing from a newer line gets used.",
+      matchDepNames: ["@types/node"],
+      allowedVersions: "<23",
+    },
+    {
+      description: "The Bazel rules go together, and with Bazel.",
+      matchManagers: ["bazel-module", "bazelisk"],
+      groupName: "Bazel",
+    },
+    {
+      matchManagers: ["github-actions"],
+      groupName: "GitHub Actions",
+    },
+  ],
+}
