@@ -2,8 +2,8 @@ name: Release
 
 # Every push to main is tested. Then, while there are changesets (.changeset/README.md), a pull
 # request with the next version is opened and merged. That leaves none, and the run for the merge
-# publishes the version. Nobody is asked along the way: a changeset on main is the decision to
-# release.
+# builds the package, tests it on every platform and publishes it. Nobody is asked along the way: a
+# changeset on main is the decision to release.
 #
 # npm takes the package from this workflow because it is this workflow (trusted publishing), so no
 # token is kept anywhere. The README says how that was set up.
@@ -43,8 +43,8 @@ jobs:
       contents: write # push the branch of the pull request
       pull-requests: write # open it, or bring it up to date
     outputs:
-      has-changesets: ${{ steps.changesets.outputs.has-changesets }}
       pull-request: ${{ steps.changesets.outputs.pr-number }}
+      unreleased: ${{ steps.unreleased.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +64,20 @@ jobs:
           version-script: pnpm version-packages
           commit-message: "chore: version packages"
           pr-title: "chore: version packages"
+
+      # The release on GitHub is the last thing a version gets. If it is there, all is done, and most
+      # pushes to main end here.
+      - id: unreleased
+        if: steps.changesets.outputs.has-changesets == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version npm/fetch-markdown/package.json)
+          if gh release view "fetch-markdown@$version" > /dev/null 2>&1; then
+            echo "fetch-markdown $version is released already"
+          else
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
 
   # A job of its own: the one above runs packages from npm, which need not be able to start a
   # workflow.
@@ -104,10 +118,94 @@ jobs:
           fi
           gh workflow run release.yml --ref main
 
+  # The slowest job by far. It runs when there is a version to publish, and for nothing else.
+  package:
+    name: Build the package
+    needs: version
+    if: needs.version.outputs.unreleased != ''
+    # A Mac builds the addons for every platform. Another machine could not: Apple's SDK, which the
+    # two for macOS are linked with, is licensed for Macs only.
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.job }}
+          repository-cache: true
+
+      - run: |
+          bazel build --config=ci //npm/fetch-markdown:package
+          npm pack ./bazel-bin/npm/fetch-markdown/package
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: fetch-markdown-*.tgz
+          if-no-files-found: error
+
+  platform:
+    name: Test the package (${{ matrix.platform }})
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-arm64, runner: macos-26 }
+          - { platform: darwin-x64, runner: macos-26-intel }
+          - { platform: linux-arm64-gnu, runner: ubuntu-24.04-arm }
+          - { platform: linux-arm64-musl, runner: ubuntu-24.04-arm, image: "node:22.18.0-alpine" }
+          - { platform: linux-x64-gnu, runner: ubuntu-latest }
+          - { platform: linux-x64-musl, runner: ubuntu-latest, image: "node:22.18.0-alpine" }
+          - { platform: win32-arm64, runner: windows-11-arm }
+          - { platform: win32-x64, runner: windows-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The oldest version the package runs on. Bazel runs the same tests on a newer one.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+
+      # The tests take fetch-markdown by its name, which is the package that they are in. So what
+      # was built is unpacked over the sources.
+      - name: Test
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+          SCRIPT: |
+            set -e
+            tar -xzf fetch-markdown-*.tgz -C npm/fetch-markdown --strip-components=1
+            corepack pnpm install --frozen-lockfile --filter fetch-markdown
+            corepack pnpm --filter fetch-markdown exec vp test
+        run: |
+          if [ -n "$IMAGE" ]; then
+            docker run --rm --volume "$PWD:/fetch-markdown" --workdir /fetch-markdown \
+              "$IMAGE" sh -c "$SCRIPT"
+          else
+            bash -c "$SCRIPT"
+          fi
+
+  # The file that goes to npm is the one the tests have run on, on every platform.
   publish:
     name: Publish to npm
-    needs: version
-    if: needs.version.outputs.has-changesets == 'false'
+    needs: platform
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release

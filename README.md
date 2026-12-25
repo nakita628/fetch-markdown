@@ -47,17 +47,21 @@ merging it is a release. The rest is up to [`release.yml`](./.github/workflows/r
 a pull request with the next version, merges that too, publishes the version and writes the release
 on GitHub. The file that goes to npm is the one the tests have run against on all eight platforms.
 
+A pull request is tested on Linux only, because a Mac takes up to a quarter of an hour to build the
+package for all eight. So what breaks on another platform shows up in the release, which then stops
+before npm. Merge a fix, and the same version is tried again.
+
 npm trusts the workflow rather than a token, but only for a package it already has. So version 0.0.0
 is published by hand, and everything after it by the workflow:
 
 1. In the settings of the repository, add an environment called `release` that only `main` may
    deploy to, and allow GitHub Actions to create pull requests.
-2. Before the first changeset is merged, publish the package that the tests of its pull request have
-   built, and tell npm about the workflow, which takes npm 11.15 or later:
+2. Before the first changeset is merged, build the package on a Mac and publish it, and tell npm
+   about the workflow, which takes npm 11.15 or later:
 
    ```bash
-   gh run download --name package   # from the newest run
-   npm publish fetch-markdown-0.0.0.tgz
+   bazel build //npm/fetch-markdown:package
+   npm publish ./bazel-bin/npm/fetch-markdown/package
    npm trust github fetch-markdown --repo nakita628/fetch-markdown \
      --file release.yml --env release --allow-publish
    ```
