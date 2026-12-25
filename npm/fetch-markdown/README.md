@@ -1,4 +1,4 @@
-# fetch-markdown
+# Fetch Markdown
 
 Get a web page as Markdown, or an [llms.txt](https://llmstxt.org/) as it is. The converter is
 written in Rust.
