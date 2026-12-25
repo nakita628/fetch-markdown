@@ -28,7 +28,8 @@ describe("htmlToMarkdown", () => {
     expect(changed.slice(0, 5)).toStrictEqual([]);
   });
 
-  test("writes the same as ever for 100,000 documents", () => {
+  // The Intel Macs of GitHub take longer than the five seconds that a test has by default.
+  test("writes the same as ever for 100,000 documents", { timeout: 60_000 }, () => {
     expect(digest()).toBe(recorded.sha256);
   });
 });
